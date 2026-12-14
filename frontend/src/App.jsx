@@ -6,13 +6,15 @@ import SettingsPanel from "./components/SettingsPanel";
 import Sidebar from "./components/Sidebar";
 import StudioCreator from "./components/StudioCreator";
 import VideoGallery from "./components/VideoGallery";
-import { createStudioApi, getDefaultMode, setRuntimeMode } from "./lib/api";
+import { createStudioApi, getDefaultMode, getSheetsApiUrl, setRuntimeMode } from "./lib/api";
 import { DEFAULT_BGM_TRACKS } from "./lib/constants";
 import { getSupabaseClient } from "./lib/supabase";
 
 export default function App() {
   const [mode, setMode] = useState(getDefaultMode);
-  const [activeTab, setActiveTab] = useState("studio");
+  const [activeTab, setActiveTab] = useState(() =>
+    getDefaultMode() === "sheets" && !getSheetsApiUrl() ? "settings" : "studio",
+  );
   const [session, setSession] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
 
@@ -58,6 +60,13 @@ export default function App() {
 
   const refreshData = useCallback(async () => {
     if (mode === "cloud" && !session) return;
+    if (mode === "sheets" && !getSheetsApiUrl()) {
+      setBackendWarning(
+        "Mode Google Sheets aktif! Tempel URL Web App Google Apps Script dari Spreadsheet 'AutoTube Studio Database' di menu Pengaturan API di bawah ini.",
+      );
+      setProjects([]);
+      return;
+    }
     try {
       const [h, projRes, cfgRes] = await Promise.all([
         api.getHealth().catch(() => null),
@@ -74,18 +83,18 @@ export default function App() {
         }
       } else if (mode === "local") {
         setBackendWarning(
-          "Backend FastAPI lokal belum aktif di port 8000. Jalankan backend atau beralih ke Full Cloud Gratis di Settings.",
+          "Backend FastAPI lokal belum aktif di port 8000. Jalankan backend atau beralih ke Google Sheets Cloud di Settings.",
         );
       }
       const list = projRes?.projects || [];
       setProjects(list);
       if (cfgRes) setSettings(cfgRes);
     } catch (err) {
-      if (mode === "local") {
-        setBackendWarning(
-          `Tidak dapat terhubung ke backend lokal (${err.message}). Jalankan FastAPI atau pilih Mode Cloud di Settings.`,
-        );
-      }
+      setBackendWarning(
+        mode === "sheets"
+          ? `Gagal terhubung ke Google Sheets API (${err.message}). Periksa URL Web App Apps Script di Settings.`
+          : `Tidak dapat terhubung ke backend lokal (${err.message}). Jalankan FastAPI atau pilih Mode Google Sheets di Settings.`,
+      );
     }
   }, [api, mode, session]);
 
@@ -93,7 +102,7 @@ export default function App() {
     refreshData();
   }, [refreshData]);
 
-  // Realtime updates: Supabase Realtime in Cloud Mode, fast polling in Local Mode
+  // Realtime updates: Supabase Realtime in Cloud Mode, fast polling in Google Sheets & Local Mode
   useEffect(() => {
     if (mode === "cloud") {
       const sb = getSupabaseClient();
@@ -126,6 +135,7 @@ export default function App() {
 
     const hasActiveJobs = projects.some((p) => p.status === "queued" || p.status === "processing");
     if (!hasActiveJobs) return;
+    const pollInterval = mode === "sheets" ? 3500 : 1800;
     const timer = setInterval(() => {
       api
         .listProjects()
@@ -138,7 +148,7 @@ export default function App() {
           });
         })
         .catch(() => {});
-    }, 1800);
+    }, pollInterval);
     return () => clearInterval(timer);
   }, [mode, session, projects, api]);
 

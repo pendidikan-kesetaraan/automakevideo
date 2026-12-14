@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       project_id:
-        description: "UUID proyek video tertentu di Supabase (kosongkan untuk proses semua antrean queued)"
+        description: "ID proyek video tertentu (kosongkan untuk proses semua antrean queued)"
         required: false
         default: ""
       batch_id:
@@ -17,7 +17,7 @@ on:
         default: "10"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   render:
@@ -47,11 +47,20 @@ jobs:
           python -m pip install --upgrade pip -q
           pip install -r backend/requirements.txt -q
 
-      - name: Run AutoTube Cloud Render Pipeline
+      - name: Run AutoTube Cloud Render Pipeline (Google Sheets or Supabase)
         env:
+          # Mode Google Sheets (0 Supabase, 0 VPS, 0 Google Cloud!)
+          SHEETS_API_URL: ${{ secrets.SHEETS_API_URL || vars.VITE_SHEETS_API_URL }}
+          STUDIO_ACCESS_KEY: ${{ secrets.STUDIO_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+
+          # Mode Supabase (opsional alternatif)
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_STORAGE_BUCKET: ${{ vars.SUPABASE_STORAGE_BUCKET || 'autotube-media' }}
+
+          # AI & Visual APIs
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-4-hydrogen' }}
           GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1' }}
@@ -62,7 +71,19 @@ jobs:
           ZAPIER_WEBHOOK_URL: ${{ secrets.ZAPIER_WEBHOOK_URL }}
           ZAPIER_WEBHOOK_AUTH_HEADER: ${{ secrets.ZAPIER_WEBHOOK_AUTH_HEADER }}
         run: |
-          python -m backend.worker.cloud_runner \
-            --project-id "${{ inputs.project_id }}" \
-            --batch-id "${{ inputs.batch_id }}" \
-            --max-jobs "${{ inputs.max_jobs }}"
+          if [ -n "$SHEETS_API_URL" ]; then
+            echo ">>> Menjalankan AutoTube Cloud Worker (Mode Google Sheets + GitHub Releases)"
+            python -m backend.worker.sheets_runner \
+              --project-id "${{ inputs.project_id }}" \
+              --batch-id "${{ inputs.batch_id }}" \
+              --max-jobs "${{ inputs.max_jobs }}"
+          elif [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo ">>> Menjalankan AutoTube Cloud Worker (Mode Supabase)"
+            python -m backend.worker.cloud_runner \
+              --project-id "${{ inputs.project_id }}" \
+              --batch-id "${{ inputs.batch_id }}" \
+              --max-jobs "${{ inputs.max_jobs }}"
+          else
+            echo "[ERROR] Harap setel secret SHEETS_API_URL (untuk Mode Google Sheets) atau SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY!"
+            exit 1
+          fi

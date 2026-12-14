@@ -40,6 +40,7 @@ jobs:
       - name: Build production bundle
         env:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
+          VITE_SHEETS_API_URL: ${{ vars.VITE_SHEETS_API_URL || secrets.SHEETS_API_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
           VITE_GITHUB_OWNER: ${{ github.repository_owner }}

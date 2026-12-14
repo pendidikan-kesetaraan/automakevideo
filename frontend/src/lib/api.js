@@ -3,12 +3,40 @@ import { getSupabaseClient, getSupabaseConfig } from "./supabase";
 
 const MODE_KEY = "autotube_runtime_mode";
 const LOCAL_URL_KEY = "autotube_local_api_url";
+const SHEETS_URL_KEY = "autotube_sheets_api_url";
+const SHEETS_PIN_KEY = "autotube_sheets_access_key";
+
+export function getSheetsApiUrl() {
+  const envUrl = (import.meta.env.VITE_SHEETS_API_URL || "").trim();
+  const savedUrl = (localStorage.getItem(SHEETS_URL_KEY) || "").trim();
+  return savedUrl || envUrl;
+}
+
+export function setSheetsApiUrl(url) {
+  const cleaned = (url || "").trim();
+  if (cleaned) localStorage.setItem(SHEETS_URL_KEY, cleaned);
+  else localStorage.removeItem(SHEETS_URL_KEY);
+}
+
+export function getSheetsAccessKey() {
+  return (localStorage.getItem(SHEETS_PIN_KEY) || "").trim();
+}
+
+export function setSheetsAccessKey(pin) {
+  const cleaned = (pin || "").trim();
+  if (cleaned) localStorage.setItem(SHEETS_PIN_KEY, cleaned);
+  else localStorage.removeItem(SHEETS_PIN_KEY);
+}
 
 export function getDefaultMode() {
   const saved = localStorage.getItem(MODE_KEY);
-  if (saved === "cloud" || saved === "local") return saved;
+  if (saved === "sheets" || saved === "cloud" || saved === "local") return saved;
+  if (getSheetsApiUrl()) return "sheets";
   const sb = getSupabaseConfig();
   if (sb.url && sb.key) return "cloud";
+  if (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
+    return "sheets";
+  }
   return "local";
 }
 
@@ -36,6 +64,35 @@ async function localFetch(path, options = {}) {
   return data;
 }
 
+async function sheetsCall(action, payload = {}) {
+  const url = getSheetsApiUrl();
+  if (!url) {
+    throw new Error("URL Google Apps Script belum dipasang. Buka menu Pengaturan API untuk menempelkannya.");
+  }
+  const accessKey = getSheetsAccessKey();
+  // Send as text/plain to avoid CORS preflight with Google Apps Script Web Apps
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      action,
+      access_key: accessKey,
+      payload,
+    }),
+  });
+  const text = await resp.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("Respon Google Apps Script bukan JSON valid. Pastikan deploy Web App dengan akses 'Anyone'.");
+  }
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.error || `Google Sheets API error (HTTP ${resp.status})`);
+  }
+  return data;
+}
+
 async function invokeEdgeFunction(name, body = {}) {
   const sb = getSupabaseClient();
   if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -50,23 +107,41 @@ async function invokeEdgeFunction(name, body = {}) {
 }
 
 export function createStudioApi(mode) {
+  const isSheets = mode === "sheets";
   const isCloud = mode === "cloud";
 
   return {
     mode,
+    isSheets,
     isCloud,
 
     async getHealth() {
+      if (isSheets) {
+        if (!getSheetsApiUrl()) {
+          return {
+            status: "needs_config",
+            mode: "google_sheets_cloud",
+            ffmpeg: { available: true, version: "GitHub Actions Cloud Runner (Ubuntu + FFmpeg 6+)" },
+            voices: VOICE_OPTIONS,
+            bgm_tracks: DEFAULT_BGM_TRACKS,
+            categories: YOUTUBE_CATEGORIES,
+          };
+        }
+        const res = await sheetsCall("health");
+        return {
+          ...res,
+          voices: VOICE_OPTIONS,
+          bgm_tracks: DEFAULT_BGM_TRACKS,
+          categories: YOUTUBE_CATEGORIES,
+        };
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         const cfg = getSupabaseConfig();
         return {
           status: sb ? "ok" : "needs_config",
           mode: "cloud_supabase_github_actions",
-          ffmpeg: {
-            available: true,
-            version: "GitHub Actions Cloud Runner (Ubuntu + FFmpeg 6+)",
-          },
+          ffmpeg: { available: true, version: "GitHub Actions Cloud Runner (Ubuntu + FFmpeg 6+)" },
           voices: VOICE_OPTIONS,
           bgm_tracks: DEFAULT_BGM_TRACKS,
           categories: YOUTUBE_CATEGORIES,
@@ -78,9 +153,8 @@ export function createStudioApi(mode) {
     },
 
     async getViralIdeas(payload) {
-      if (isCloud) {
-        return invokeEdgeFunction("viral-ideas", payload);
-      }
+      if (isSheets) return sheetsCall("viral_ideas", payload);
+      if (isCloud) return invokeEdgeFunction("viral-ideas", payload);
       return localFetch("/api/ideas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -89,6 +163,10 @@ export function createStudioApi(mode) {
     },
 
     async listProjects() {
+      if (isSheets) {
+        if (!getSheetsApiUrl()) return { projects: [] };
+        return sheetsCall("list_projects");
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) return { projects: [] };
@@ -104,6 +182,10 @@ export function createStudioApi(mode) {
     },
 
     async getProject(id) {
+      if (isSheets) {
+        const res = await sheetsCall("get_project", { id });
+        return res.project;
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -115,6 +197,10 @@ export function createStudioApi(mode) {
     },
 
     async createProject(payload) {
+      if (isSheets) {
+        const res = await sheetsCall("create_project", payload);
+        return { ...(res.project || res.projects?.[0]), _dispatch_note: res.dispatch_note };
+      }
       if (isCloud) {
         const res = await invokeEdgeFunction("dispatch-render", payload);
         return { ...(res.project || res.projects?.[0]), _dispatch_note: res.dispatch_note };
@@ -127,9 +213,8 @@ export function createStudioApi(mode) {
     },
 
     async createBatchProjects(payload) {
-      if (isCloud) {
-        return invokeEdgeFunction("dispatch-render", payload);
-      }
+      if (isSheets) return sheetsCall("create_batch", payload);
+      if (isCloud) return invokeEdgeFunction("dispatch-render", payload);
       return localFetch("/api/projects/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -138,6 +223,10 @@ export function createStudioApi(mode) {
     },
 
     async updateProject(id, patch) {
+      if (isSheets) {
+        const res = await sheetsCall("update_project", { id, patch });
+        return res.project;
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -158,6 +247,7 @@ export function createStudioApi(mode) {
     },
 
     async deleteProject(id) {
+      if (isSheets) return sheetsCall("delete_project", { id });
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -169,9 +259,8 @@ export function createStudioApi(mode) {
     },
 
     async publishProject(id, payload) {
-      if (isCloud) {
-        return invokeEdgeFunction("publish-youtube", { project_id: id, ...payload });
-      }
+      if (isSheets) return sheetsCall("publish_youtube", { project_id: id, ...payload });
+      if (isCloud) return invokeEdgeFunction("publish-youtube", { project_id: id, ...payload });
       return localFetch(`/api/projects/${id}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -180,6 +269,11 @@ export function createStudioApi(mode) {
     },
 
     async uploadCustomBgm(file) {
+      if (isSheets) {
+        throw new Error(
+          "Pada Mode Google Sheets, silakan gunakan salah satu dari 4 musik latar bawaan bebas hak cipta (atau jalankan Mode Lokal untuk upload MP3 kustom).",
+        );
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -201,6 +295,10 @@ export function createStudioApi(mode) {
     },
 
     async getSettings() {
+      if (isSheets) {
+        if (!getSheetsApiUrl()) return { default_publish_channel: "zapier_sheets" };
+        return sheetsCall("get_settings");
+      }
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) return {};
@@ -223,6 +321,7 @@ export function createStudioApi(mode) {
     },
 
     async saveSettings(payload) {
+      if (isSheets) return sheetsCall("save_settings", payload);
       if (isCloud) {
         const sb = getSupabaseClient();
         if (!sb) throw new Error("Supabase belum dikonfigurasi.");
@@ -252,14 +351,13 @@ export function createStudioApi(mode) {
     },
 
     async testConnections() {
-      if (isCloud) {
-        return invokeEdgeFunction("test-connections", {});
-      }
+      if (isSheets) return sheetsCall("test_connections");
+      if (isCloud) return invokeEdgeFunction("test-connections", {});
       return localFetch("/api/settings/test", { method: "POST" });
     },
 
     getDownloadUrl(project) {
-      if (isCloud) return project.video_url;
+      if (isSheets || isCloud) return project.video_url;
       const base = getLocalApiBase();
       return `${base}/api/projects/${project.id}/download`;
     },

@@ -92,10 +92,15 @@ export default function Sidebar({
         <div className="p-4 border-t border-white/[0.08] space-y-3">
           <div className="rounded-lg bg-[#131720] border border-white/[0.06] p-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
-              {mode === "cloud" ? (
+              {mode === "sheets" ? (
                 <>
                   <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Full Cloud Gratis</span>
+                  <span>Google Sheets Cloud</span>
+                </>
+              ) : mode === "cloud" ? (
+                <>
+                  <Cloud className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>Supabase Cloud</span>
                 </>
               ) : (
                 <>
@@ -105,7 +110,9 @@ export default function Sidebar({
               )}
             </div>
             <p className="text-[11px] text-[#8C95A6] mt-1 leading-relaxed">
-              {mode === "cloud"
+              {mode === "sheets"
+                ? "0 Supabase, 0 VPS, 0 Google Cloud • GitHub Actions."
+                : mode === "cloud"
                 ? "Render via GitHub Actions + Supabase Storage."
                 : "Render via FFmpeg lokal + SQLite."}
             </p>
@@ -143,7 +150,7 @@ export default function Sidebar({
           <div>
             <div className="text-sm font-bold text-white leading-tight">AutoTube Studio</div>
             <div className="text-[10px] text-[#8C95A6] font-mono">
-              {mode === "cloud" ? "CLOUD GRATIS" : "LOCAL STUDIO"}
+              {mode === "sheets" ? "GOOGLE SHEETS CLOUD" : mode === "cloud" ? "SUPABASE CLOUD" : "LOCAL STUDIO"}
             </div>
           </div>
         </div>

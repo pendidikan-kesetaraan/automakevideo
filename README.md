@@ -1,18 +1,18 @@
 # AutoTube Studio — AI Video Automation & 1-Click YouTube Publisher
-### **100% Tanpa Google Cloud Console • 100% Tanpa VPS**
+### **100% Tanpa Google Cloud Console • 100% Tanpa VPS • 100% Tanpa Supabase (Pakai Google Sheets!)**
 
-**AutoTube Studio** adalah aplikasi web *Dark Creator Studio* untuk mengubah 1 kalimat topik (atau daftar antrean massal) menjadi video YouTube siap tayang (naskah SEO, voiceover natural `edge-tts`, visual AI/stok, animasi kamera *Smooth Ken Burns 30 FPS* atau *Stopmotion 10 FPS*, musik latar *auto-ducking*, serta *hardcoded subtitle* modern) — lalu mem-publish-nya ke YouTube dalam **1 klik tanpa Google Cloud Console dan tanpa VPS**.
+**AutoTube Studio** adalah aplikasi web *Dark Creator Studio* untuk mengubah 1 kalimat topik (atau daftar antrean massal) menjadi video YouTube siap tayang (naskah SEO, voiceover natural `edge-tts`, visual AI/stok, animasi kamera *Smooth Ken Burns 30 FPS* atau *Stopmotion 10 FPS*, musik latar *auto-ducking*, serta *hardcoded subtitle* modern) — lalu mem-publish-nya ke YouTube dalam **1 klik tanpa Google Cloud Console, tanpa VPS, dan tanpa Supabase**.
 
 ---
 
-## Arsitektur Dual-Mode (Full Cloud Gratis + Studio Lokal)
+## Arsitektur 3-Mode (Google Sheets Cloud + Supabase + Studio Lokal)
 
-| Komponen | Mode Full Cloud Gratis *(Tanpa VPS, Bisa dari HP 24/7)* | Mode Studio Lokal *(PC/Laptop)* |
+| Komponen | Mode Utama: Google Sheets Cloud *(0 Supabase, 0 VPS, 0 GCP)* | Mode Studio Lokal *(PC/Laptop)* |
 | :--- | :--- | :--- |
-| **Frontend Dashboard** | **GitHub Pages** (gratis via `.github/workflows/deploy-pages.yml`) | React (Vite) di `http://localhost:5173` |
-| **Video & Audio Engine** | **GitHub Actions** (Ubuntu + FFmpeg + `edge-tts` + AI — gratis tanpa batas di repo publik) | Python **FastAPI** di `http://localhost:8000` |
-| **Database & Media MP4** | **Supabase** (Postgres + RLS + Realtime + Storage gratis \$0/bulan) | SQLite (`aiosqlite`) + disk lokal |
-| **1-Click Publish YouTube** | **Zapier Free (Google Sheets)** • **Webhook Instan** • **Agent Zapier MCP** *(0 Google Cloud!)* | Sama — mendukung seluruh 3 jalur tanpa Google Cloud |
+| **Frontend Dashboard** | **GitHub Pages** (`https://pendidikan-kesetaraan.github.io/automakevideo/`) | React (Vite) di `http://localhost:5173` |
+| **Database & API** | **Google Sheets** (`Projects`, `PublishQueue`, `Settings`) + 1 file **Apps Script** ([`scripts/autotube-sheets-backend.gs`](scripts/autotube-sheets-backend.gs)) | SQLite (`aiosqlite`) + FastAPI di `http://localhost:8000` |
+| **Video Engine & Storage** | **GitHub Actions** (Ubuntu + FFmpeg + `edge-tts` + AI gratis tanpa batas) + **GitHub Releases** (gratis hingga 2 GB/video!) | FFmpeg lokal + disk lokal |
+| **1-Click Publish YouTube** | Tab **`PublishQueue`** → **Zapier Free 2-langkah** • **Webhook Instan** • **Agent Zapier MCP** *(0 Google Cloud!)* | Sama — mendukung seluruh 3 jalur tanpa Google Cloud |
 
 ---
 
