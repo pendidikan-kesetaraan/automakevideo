@@ -1,0 +1,68 @@
+name: AutoTube Cloud Video Renderer
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "UUID proyek video tertentu di Supabase (kosongkan untuk proses semua antrean queued)"
+        required: false
+        default: ""
+      batch_id:
+        description: "ID batch antrean massal (opsional)"
+        required: false
+        default: ""
+      max_jobs:
+        description: "Maksimum jumlah video yang diproses dalam 1 run"
+        required: false
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render Video (FFmpeg + edge-tts + AI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "backend/requirements.txt"
+
+      - name: Install FFmpeg & Subtitle Fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+          ffmpeg -version | head -n 2
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -r backend/requirements.txt -q
+
+      - name: Run AutoTube Cloud Render Pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: ${{ vars.SUPABASE_STORAGE_BUCKET || 'autotube-media' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-4-hydrogen' }}
+          GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1' }}
+          ENABLE_GEMINI_IMAGES: ${{ vars.ENABLE_GEMINI_IMAGES || 'true' }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          DEFAULT_PUBLISH_CHANNEL: ${{ vars.DEFAULT_PUBLISH_CHANNEL || 'zapier_sheets' }}
+          GOOGLE_SHEETS_BRIDGE_URL: ${{ secrets.GOOGLE_SHEETS_BRIDGE_URL }}
+          ZAPIER_WEBHOOK_URL: ${{ secrets.ZAPIER_WEBHOOK_URL }}
+          ZAPIER_WEBHOOK_AUTH_HEADER: ${{ secrets.ZAPIER_WEBHOOK_AUTH_HEADER }}
+        run: |
+          python -m backend.worker.cloud_runner \
+            --project-id "${{ inputs.project_id }}" \
+            --batch-id "${{ inputs.batch_id }}" \
+            --max-jobs "${{ inputs.max_jobs }}"

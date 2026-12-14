@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  --studio-bg: #090b0e;
+  --studio-surface: #11141a;
+  --studio-elevated: #171c24;
+  --studio-border: rgba(255, 255, 255, 0.08);
+  --studio-border-strong: rgba(255, 255, 255, 0.14);
+  --studio-red: #e53935;
+  --studio-red-hover: #f44336;
+  --studio-amber: #f59e0b;
+  --studio-emerald: #10b981;
+  --studio-text: #f3f5f7;
+  --studio-muted: #9aa3b2;
+}
+
+@layer base {
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--studio-bg);
+    color: var(--studio-text);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Tactile Dark Creator Studio surface elevation */
+.studio-panel {
+  background: linear-gradient(180deg, rgba(24, 29, 38, 0.92) 0%, rgba(16, 19, 26, 0.98) 100%);
+  border: 1px solid var(--studio-border);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+}
+
+.studio-input {
+  background-color: #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f3f5f7;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.studio-input:focus {
+  outline: none;
+  border-color: rgba(229, 57, 53, 0.65);
+  background-color: #10141c;
+}
+
+.studio-btn-primary {
+  background-color: var(--studio-red);
+  color: #ffffff;
+  font-weight: 600;
+  transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+  box-shadow: 0 6px 20px -6px rgba(229, 57, 53, 0.55);
+}
+
+.studio-btn-primary:hover:not(:disabled) {
+  background-color: var(--studio-red-hover);
+}
+
+.studio-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.studio-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b0d11;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #242a35;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #353e4e;
+}
