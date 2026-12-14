@@ -15,13 +15,84 @@ on:
         description: "Maksimum jumlah video yang diproses dalam 1 run"
         required: false
         default: "10"
+  schedule:
+    # Cek otomatis antrean 'queued' setiap 5 menit (sehingga TIDAK wajib pakai GITHUB_PAT!)
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: write
 
+concurrency:
+  group: autotube-cloud-render
+  cancel-in-progress: false
+
 jobs:
+  check-queue:
+    name: Cek Antrean Render
+    runs-on: ubuntu-latest
+    outputs:
+      has_jobs: ${{ steps.probe.outputs.has_jobs }}
+      backend_mode: ${{ steps.probe.outputs.backend_mode }}
+    steps:
+      - name: Cek apakah ada proyek berstatus queued
+        id: probe
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHEETS_API_URL: ${{ secrets.SHEETS_API_URL || vars.VITE_SHEETS_API_URL }}
+          STUDIO_ACCESS_KEY: ${{ secrets.STUDIO_ACCESS_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          event = os.getenv("EVENT_NAME", "")
+          sheets_url = (os.getenv("SHEETS_API_URL") or "").strip()
+          pin = (os.getenv("STUDIO_ACCESS_KEY") or "").strip()
+          sb_url = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+          sb_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+
+          mode = "sheets" if sheets_url else ("supabase" if (sb_url and sb_key) else "none")
+          has_jobs = False
+
+          if mode == "none":
+              print("Belum ada SHEETS_API_URL atau SUPABASE credentials. Skip run.")
+          elif event == "workflow_dispatch":
+              has_jobs = True
+          elif mode == "sheets":
+              try:
+                  body = json.dumps({"action": "list_projects", "access_key": pin, "payload": {}}).encode()
+                  req = urllib.request.Request(sheets_url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+                  with urllib.request.urlopen(req, timeout=25) as resp:
+                      data = json.loads(resp.read().decode())
+                  projects = data.get("projects") or []
+                  queued = [p for p in projects if p.get("status") == "queued"]
+                  has_jobs = len(queued) > 0
+                  print(f"Sheets check: {len(queued)} queued project(s).")
+              except Exception as exc:
+                  print(f"Sheets probe skipped: {exc}")
+          elif mode == "supabase":
+              try:
+                  req = urllib.request.Request(
+                      f"{sb_url}/rest/v1/video_projects?select=id&status=eq.queued&limit=1",
+                      headers={"apikey": sb_key, "Authorization": f"Bearer {sb_key}"},
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      rows = json.loads(resp.read().decode())
+                  has_jobs = len(rows) > 0
+                  print(f"Supabase check: {len(rows)} queued project(s).")
+              except Exception as exc:
+                  print(f"Supabase probe skipped: {exc}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"has_jobs={'true' if has_jobs else 'false'}\n")
+              out.write(f"backend_mode={mode}\n")
+          PY
+
   render:
     name: Render Video (FFmpeg + edge-tts + AI)
+    needs: check-queue
+    if: needs.check-queue.outputs.has_jobs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -49,18 +120,15 @@ jobs:
 
       - name: Run AutoTube Cloud Render Pipeline (Google Sheets or Supabase)
         env:
-          # Mode Google Sheets (0 Supabase, 0 VPS, 0 Google Cloud!)
           SHEETS_API_URL: ${{ secrets.SHEETS_API_URL || vars.VITE_SHEETS_API_URL }}
           STUDIO_ACCESS_KEY: ${{ secrets.STUDIO_ACCESS_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
 
-          # Mode Supabase (opsional alternatif)
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.VITE_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_STORAGE_BUCKET: ${{ vars.SUPABASE_STORAGE_BUCKET || 'autotube-media' }}
 
-          # AI & Visual APIs
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-4-hydrogen' }}
           GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1' }}
@@ -71,19 +139,19 @@ jobs:
           ZAPIER_WEBHOOK_URL: ${{ secrets.ZAPIER_WEBHOOK_URL }}
           ZAPIER_WEBHOOK_AUTH_HEADER: ${{ secrets.ZAPIER_WEBHOOK_AUTH_HEADER }}
         run: |
-          if [ -n "$SHEETS_API_URL" ]; then
+          if [ "${{ needs.check-queue.outputs.backend_mode }}" = "sheets" ]; then
             echo ">>> Menjalankan AutoTube Cloud Worker (Mode Google Sheets + GitHub Releases)"
             python -m backend.worker.sheets_runner \
               --project-id "${{ inputs.project_id }}" \
               --batch-id "${{ inputs.batch_id }}" \
-              --max-jobs "${{ inputs.max_jobs }}"
-          elif [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+              --max-jobs "${{ inputs.max_jobs || '10' }}"
+          elif [ "${{ needs.check-queue.outputs.backend_mode }}" = "supabase" ]; then
             echo ">>> Menjalankan AutoTube Cloud Worker (Mode Supabase)"
             python -m backend.worker.cloud_runner \
               --project-id "${{ inputs.project_id }}" \
               --batch-id "${{ inputs.batch_id }}" \
-              --max-jobs "${{ inputs.max_jobs }}"
+              --max-jobs "${{ inputs.max_jobs || '10' }}"
           else
-            echo "[ERROR] Harap setel secret SHEETS_API_URL (untuk Mode Google Sheets) atau SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY!"
+            echo "[ERROR] Harap setel SHEETS_API_URL atau SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY!"
             exit 1
           fi
